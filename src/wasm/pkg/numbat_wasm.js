@@ -1,4 +1,5 @@
 let wasm;
+let numbatGeneration = 0;
 
 const cachedTextDecoder = (typeof TextDecoder !== 'undefined' ? new TextDecoder('utf-8', { ignoreBOM: true, fatal: true }) : { decode: () => { throw Error('TextDecoder not available') } } );
 
@@ -131,7 +132,7 @@ export const FormatType = Object.freeze({
 
 const CommandResultFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
-    : new FinalizationRegistry(ptr => wasm.__wbg_commandresult_free(ptr >>> 0, 1));
+    : new FinalizationRegistry(held => { if (held.generation === numbatGeneration) wasm.__wbg_commandresult_free(held.ptr >>> 0, 1); });
 
 export class CommandResult {
 
@@ -139,7 +140,7 @@ export class CommandResult {
         ptr = ptr >>> 0;
         const obj = Object.create(CommandResult.prototype);
         obj.__wbg_ptr = ptr;
-        CommandResultFinalization.register(obj, obj.__wbg_ptr, obj);
+        CommandResultFinalization.register(obj, { ptr: obj.__wbg_ptr, generation: numbatGeneration }, obj);
         return obj;
     }
 
@@ -212,7 +213,7 @@ export class CommandResult {
 
 const InterpreterOutputFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
-    : new FinalizationRegistry(ptr => wasm.__wbg_interpreteroutput_free(ptr >>> 0, 1));
+    : new FinalizationRegistry(held => { if (held.generation === numbatGeneration) wasm.__wbg_interpreteroutput_free(held.ptr >>> 0, 1); });
 
 export class InterpreterOutput {
 
@@ -220,7 +221,7 @@ export class InterpreterOutput {
         ptr = ptr >>> 0;
         const obj = Object.create(InterpreterOutput.prototype);
         obj.__wbg_ptr = ptr;
-        InterpreterOutputFinalization.register(obj, obj.__wbg_ptr, obj);
+        InterpreterOutputFinalization.register(obj, { ptr: obj.__wbg_ptr, generation: numbatGeneration }, obj);
         return obj;
     }
 
@@ -267,7 +268,7 @@ export class InterpreterOutput {
 
 const NumbatFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
-    : new FinalizationRegistry(ptr => wasm.__wbg_numbat_free(ptr >>> 0, 1));
+    : new FinalizationRegistry(held => { if (held.generation === numbatGeneration) wasm.__wbg_numbat_free(held.ptr >>> 0, 1); });
 
 export class Numbat {
 
@@ -275,7 +276,7 @@ export class Numbat {
         ptr = ptr >>> 0;
         const obj = Object.create(Numbat.prototype);
         obj.__wbg_ptr = ptr;
-        NumbatFinalization.register(obj, obj.__wbg_ptr, obj);
+        NumbatFinalization.register(obj, { ptr: obj.__wbg_ptr, generation: numbatGeneration }, obj);
         return obj;
     }
 
@@ -549,7 +550,7 @@ async function __wbg_init(module_or_path) {
     }
 
     if (typeof module_or_path === 'undefined') {
-        module_or_path = new URL('numbat_wasm_bg.wasm', import.meta.url);
+        throw new Error('numbat_wasm: pass the module to init(); there is no default location in the bundle');
     }
     const imports = __wbg_get_imports();
 
@@ -567,4 +568,4 @@ async function __wbg_init(module_or_path) {
 export { initSync };
 export default __wbg_init;
 
-export function __numbat_reset() { wasm = undefined; }
+export function __numbat_reset() { wasm = undefined; numbatGeneration += 1; }

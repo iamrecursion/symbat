@@ -139,8 +139,9 @@ wasm-bindgen --target web --out-dir @(str(out_dir)) --out-name numbat_wasm @(str
 # applies.
 (out_dir / "numbat_wasm_bg.wasm.d.ts").unlink(missing_ok=True)
 
-# The glue needs two edits, for the same reason the declarations below do: it is committed, so it
-# is read by tools that are not ours.
+# The glue needs four edits. The first two are for the same reason the declarations below are
+# edited: the glue is committed, so it is read by tools that are not ours. The third makes the reset
+# hook safe, and the fourth removes a fallback the bundle cannot use.
 #
 #  * wasm-bindgen reaches WebCrypto as `globalThis.crypto`, in the shim behind `getrandom`.
 #    Obsidian's plugin review rejects `globalThis` wherever it appears, on the grounds that a plugin
@@ -158,6 +159,25 @@ wasm-bindgen --target web --out-dir @(str(out_dir)) --out-name numbat_wasm @(str
 #  * A reset hook: after a Rust panic the wasm instance is unreliable, so the plugin reinitializes
 #    it. wasm-bindgen's `init` refuses to re-run once `wasm` is set, so expose a function (in the
 #    module scope) that clears it, letting the next `init()` build a fresh instance.
+#  * Finalizers tied to an instance. Every wrapper class (`Numbat`, `CommandResult`,
+#    `InterpreterOutput`) registers its pointer with a `FinalizationRegistry` whose callback frees
+#    it through whatever `wasm` is current when the callback runs. A reset drops the handles it
+#    held without freeing them, so their callbacks run after the reset. If no new instance exists
+#    yet, `wasm` is `undefined` and the callback throws an uncaught TypeError. If one does exist,
+#    the callback frees a pointer from the old heap inside the new one and silently corrupts it.
+#    Each registration therefore records the generation it was made in, which the reset hook
+#    advances, and a callback from an earlier generation does nothing. This uses a counter rather
+#    than the exports object itself because a stored exports object would keep the old instance's
+#    linear memory alive until every one of its handles had been collected.
+#
+#    Every rewrite is checked by count. A generator that changes the shape of either the callback
+#    or the registration would otherwise leave some classes unguarded, and nothing would show it
+#    until a reset.
+#  * No default module location. When `init()` is called without the module, wasm-bindgen fetches
+#    `numbat_wasm_bg.wasm` from a URL relative to `import.meta.url`. The plugin always passes the
+#    inlined bytes, and the bundle is CommonJS, where esbuild empties `import.meta` and warns that
+#    it has done so. The fallback is replaced with an error, so that a caller who forgets the
+#    module learns why, and esbuild's warning stays meaningful for any other use.
 glue = out_dir / "numbat_wasm.js"
 js, crypto_rewritten = re.subn(r"\bglobalThis\.crypto\b", "crypto", glue.read_text())
 if crypto_rewritten == 0:
@@ -168,7 +188,39 @@ if "globalThis" in js:
     sys.exit(
         "numbat_wasm.js reaches `globalThis` somewhere new; pick a spelling for it in this script."
     )
-glue.write_text(js + "\nexport function __numbat_reset() { wasm = undefined; }\n")
+js, declared = re.subn(r"^let wasm;$", "let wasm;\nlet numbatGeneration = 0;", js, flags=re.MULTILINE)
+if declared != 1:
+    sys.exit(f"numbat_wasm.js declares `let wasm;` {declared} times; expected exactly once.")
+js, guarded = re.subn(
+    r"new FinalizationRegistry\(ptr => wasm\.(\w+)\(ptr >>> 0, 1\)\)",
+    r"new FinalizationRegistry(held => { if (held.generation === numbatGeneration) wasm.\1(held.ptr >>> 0, 1); })",
+    js,
+)
+js, registered = re.subn(
+    r"(\w+Finalization)\.register\((\w+), \2\.__wbg_ptr, \2\)",
+    r"\1.register(\2, { ptr: \2.__wbg_ptr, generation: numbatGeneration }, \2)",
+    js,
+)
+if guarded == 0 or registered < guarded:
+    sys.exit(
+        f"numbat_wasm.js has {guarded} rewritten finalizers and {registered} rewritten registrations; "
+        + "the generator's finalization shape has changed, so update the rewrite in this script."
+    )
+if "FinalizationRegistry(ptr" in js or re.search(r"\.register\(\w+, \w+\.__wbg_ptr,", js):
+    sys.exit("numbat_wasm.js has a finalizer or registration the generation rewrite did not reach.")
+js, located = re.subn(
+    r"module_or_path = new URL\('numbat_wasm_bg\.wasm', import\.meta\.url\);",
+    "throw new Error('numbat_wasm: pass the module to init(); there is no default location in the bundle');",
+    js,
+)
+if located != 1 or "import.meta" in js:
+    sys.exit(
+        f"numbat_wasm.js has {located} default-location fallbacks to rewrite and expected exactly one, "
+        + "with no other `import.meta`; update the rewrite in this script."
+    )
+glue.write_text(
+    js + "\nexport function __numbat_reset() { wasm = undefined; numbatGeneration += 1; }\n"
+)
 
 # The declarations need four edits, all of them about the fact that this file is committed and so
 # gets linted by tools that are not ours.

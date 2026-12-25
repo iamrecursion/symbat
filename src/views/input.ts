@@ -644,6 +644,12 @@ export class NumbatInput {
    */
   private readonly placeholderCompartment = new Compartment();
 
+  /** Holds the tooltip's parent, which has to follow the editor from one window to another. */
+  private readonly tooltipCompartment = new Compartment();
+
+  /** Stops watching for the editor being moved to another window. */
+  private readonly unwatchWindow: () => void;
+
   /** The host, for documentation lookups on the dwell popup. */
   private readonly host: NumbatInputHost;
 
@@ -664,7 +670,7 @@ export class NumbatInput {
    * A class unique to this editor, put on its completion popup so {@link showDwellPopup} can find
    * that popup and no other.
    *
-   * The popups are `document.body` children rather than descendants of the editor (see the
+   * The popups are children of the `body` rather than descendants of the editor (see the
    * `tooltips` call in the extensions below), so a bare `.cm-tooltip-autocomplete` query is
    * document-wide: with a REPL open beside an NBT file there are two editors that could answer it,
    * and the first one in the body wins regardless of which is asking.
@@ -781,6 +787,10 @@ export class NumbatInput {
 
     this.view = new EditorView({
       parent,
+
+      // Stated rather than left to CodeMirror, which finds it by walking up from `parent` and
+      // falls back to the main document when that is not attached to anything yet.
+      root: parent.doc,
       extensions: [
         ...(singleLine ? [singleLineFilter] : []),
         Prec.highest(clearKeymap),
@@ -822,11 +832,11 @@ export class NumbatInput {
         drawSelection(),
         EditorView.lineWrapping,
 
-        // Render the completion popup on `document.body` (like the dwell popup and Obsidian's own
-        // suggesters) so it is not clipped by, or painted under, the main editor when it overflows
-        // the narrow sidebar — the REPL sits in a sidebar stacking context that the workspace
-        // paints over otherwise.
-        tooltips({ parent: document.body }),
+        // Render the completion popup on the `body` of the editor's window (like the dwell popup
+        // and Obsidian's own suggesters) so it is not clipped by, or painted under, the main
+        // editor when it overflows the narrow sidebar. {@link moveToWindow} keeps it to that
+        // window.
+        this.tooltipCompartment.of(tooltips({ parent: parent.doc.body })),
         this.placeholderCompartment.of(placeholder(options.placeholder)),
         autocompletion({
           override: [numbatCompletionSource(plugin, host, !expressionOnly)],
@@ -938,6 +948,25 @@ export class NumbatInput {
         }),
       ],
     });
+
+    // Watched on the parent. `onWindowMigrated` works by adding a class to the element it watches,
+    // and CodeMirror rewrites its own element's class attribute, which would silently end the
+    // watch.
+    this.unwatchWindow = parent.onWindowMigrated((win) => this.moveToWindow(win));
+  }
+
+  /**
+   * Follow the editor into another window, when its pane is popped out or its sidebar is given a
+   * window of its own (see {@link DocPopup}). CodeMirror's styles have to be mounted again there,
+   * because Obsidian copies every stylesheet across except those, and the editor's popups have to
+   * open there.
+   */
+  private moveToWindow(win: Window): void {
+    this.docPopup.hide();
+    this.view.setRoot(win.document);
+    this.view.dispatch({
+      effects: this.tooltipCompartment.reconfigure(tooltips({ parent: win.document.body })),
+    });
   }
 
   /**
@@ -1028,8 +1057,9 @@ export class NumbatInput {
     }
 
     // This editor's own completion popup, by the class only it carries: the popups live under
-    // `document.body`, so the query has to be qualified to be asking about this editor at all.
-    const tooltip = document.querySelector(`.cm-tooltip-autocomplete.${this.completerClass}`);
+    // the `body`, so the query has to be qualified to be asking about this editor at all.
+    const { doc: ownDocument, win } = this.view.dom;
+    const tooltip = ownDocument.querySelector(`.cm-tooltip-autocomplete.${this.completerClass}`);
     if (tooltip === null) {
       return;
     }
@@ -1038,8 +1068,8 @@ export class NumbatInput {
     // its editor scrolls out of view so the query above answers for a popup the reader cannot see,
     // with a rect good enough to place a card ten thousand pixels above the screen. This is the
     // REPL's version of the staleness `popoverAnchor` refuses in completion/suggest.ts.
-    const anchor = tooltip.getBoundingClientRect();
-    if (!isVisibleAnchor(anchor, window.innerHeight)) {
+    const rect = tooltip.getBoundingClientRect();
+    if (!isVisibleAnchor(rect, win.innerHeight)) {
       return;
     }
 
@@ -1052,7 +1082,7 @@ export class NumbatInput {
       : category === "function" || doc !== undefined
       ? null
       : known?.signature ?? null;
-    this.docPopup.show(anchor, buildDocPopupContent(info, typeSignature));
+    this.docPopup.show({ rect, win }, buildDocPopupContent(info, typeSignature));
   }
 
   /** The editor's root element, for placement within the input row. */
@@ -1135,9 +1165,9 @@ export class NumbatInput {
 
   /**
    * Whether the completion popup is open. A host that tears the editor down when focus leaves it
-   * must not do so while the reader is picking a completion: the popup is parented on
-   * `document.body`, so pressing part of it blurs the editor without the reader having gone
-   * anywhere (properties/focus-guard.ts).
+   * must not do so while the reader is picking a completion: the popup is parented on the `body`,
+   * so pressing part of it blurs the editor without the reader having gone anywhere
+   * (properties/focus-guard.ts).
    */
   completionOpen(): boolean {
     return completionStatus(this.view.state) === "active";
@@ -1351,6 +1381,7 @@ export class NumbatInput {
     // the label is what its guard reads, which is why `trackCompletionDwell` clears it on every
     // other close.
     this.dwellLabel = null;
+    this.unwatchWindow();
     this.docPopup.destroy();
     this.view.destroy();
   }

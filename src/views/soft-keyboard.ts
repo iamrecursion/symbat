@@ -6,10 +6,27 @@
 // which stays free of `obsidian` so it can be unit-tested; this file cannot, since the answer
 // depends on `Platform` and the listeners outlive nothing but their `Component`.
 //
-// The scope inspector deliberately does not use this — see docs/architecture.md.
+// The scope inspector deliberately uses only {@link statusBarOverlap} from here, and not the
+// tracker — see docs/architecture.md.
 
 import { type Component, Platform } from "obsidian";
 import { KEYBOARD_EVENT_NAMES, keyboardHeightOf } from "./mobile-keyboard";
+
+/**
+ * How far (px) Obsidian's desktop status bar reaches up into `el`, or `0` when it is hidden or
+ * does not float over `el` horizontally. Always `0` in a window that has no status bar.
+ */
+export function statusBarOverlap(el: HTMLElement): number {
+  const statusBar = el.doc.body.querySelector<HTMLElement>(".status-bar");
+  if (statusBar === null) {
+    return 0;
+  }
+
+  const rect = el.getBoundingClientRect();
+  const bar = statusBar.getBoundingClientRect();
+  const isOver = bar.width > 0 && bar.left < rect.right && bar.right > rect.left;
+  return isOver ? Math.max(0, Math.round(rect.bottom - bar.top)) : 0;
+}
 
 /** What a {@link SoftKeyboardTracker} is measuring, and who to tell when it moves. */
 export interface SoftKeyboardTrackerOptions {
@@ -81,22 +98,31 @@ export class SoftKeyboardTracker {
     this.lastInset = this.measure();
 
     // The visual viewport shrinks for the keyboard where the platform supports it (Android, and
-    // some iOS), and moves for a desktop window resize.
-    const viewport = window.visualViewport;
-    if (viewport) {
-      const onViewportChange = (): void => this.remeasure();
-      viewport.addEventListener("resize", onViewportChange);
-      viewport.addEventListener("scroll", onViewportChange);
-      owner.register(() => {
-        viewport.removeEventListener("resize", onViewportChange);
-        viewport.removeEventListener("scroll", onViewportChange);
-      });
-    }
+    // some iOS), and moves for a desktop window resize. It has to be the viewport of the *target's*
+    // window, which is not the main one in a popped-out pane or a phone's sidebar window.
+    const onViewportChange = (): void => this.remeasure();
+    const watchViewport = (win: Window): () => void => {
+      const viewport = win.visualViewport;
+      viewport?.addEventListener("resize", onViewportChange);
+      viewport?.addEventListener("scroll", onViewportChange);
+      return () => {
+        viewport?.removeEventListener("resize", onViewportChange);
+        viewport?.removeEventListener("scroll", onViewportChange);
+      };
+    };
+
+    let unwatchViewport = watchViewport(options.target.win);
+    owner.register(options.target.onWindowMigrated((win) => {
+      unwatchViewport();
+      unwatchViewport = watchViewport(win);
+      this.remeasure();
+    }));
+    owner.register(() => unwatchViewport());
 
     // Obsidian's iOS WebView overlays the keyboard without reflowing the layout or shrinking the
-    // visual viewport, so the reliable signal there is the Capacitor keyboard events it dispatches
-    // on `window`, which carry the exact height. The one handler serves show and hide (hide events
-    // report no height, i.e. `0`).
+    // visual viewport, so the reliable signal there is the Capacitor keyboard events, which carry
+    // the exact height. They are dispatched on the main `window`, whichever one the target is in.
+    // The one handler serves show and hide (hide events report no height, i.e. `0`).
     if (Platform.isMobile) {
       const onKeyboard = (evt: Event): void => {
         this.keyboardHeight = keyboardHeightOf(evt);
@@ -141,22 +167,16 @@ export class SoftKeyboardTracker {
     let inset = 0;
 
     // Mobile keyboard: how far its top edge rises above the target's bottom edge.
-    const viewport = window.visualViewport;
-    if (viewport && viewport.height < window.innerHeight - 1) {
+    const { win } = this.options.target;
+    const viewport = win.visualViewport;
+    if (viewport && viewport.height < win.innerHeight - 1) {
       inset = Math.max(inset, rect.bottom - (viewport.offsetTop + viewport.height));
     } else if (this.keyboardHeight > 0) {
-      inset = Math.max(inset, rect.bottom - (window.innerHeight - this.keyboardHeight));
+      inset = Math.max(inset, rect.bottom - (win.innerHeight - this.keyboardHeight));
     }
 
-    // Desktop status bar: only when it actually floats over the target horizontally.
     if (this.options.statusBar === true) {
-      const statusBar = this.options.target.ownerDocument.body.querySelector<HTMLElement>(".status-bar");
-      if (statusBar) {
-        const bar = statusBar.getBoundingClientRect();
-        if (bar.width > 0 && bar.left < rect.right && bar.right > rect.left) {
-          inset = Math.max(inset, rect.bottom - bar.top);
-        }
-      }
+      inset = Math.max(inset, statusBarOverlap(this.options.target));
     }
 
     return Math.max(0, Math.round(inset));

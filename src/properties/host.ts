@@ -112,7 +112,8 @@ const HOST_RETRY_FRAMES = 3;
 /**
  * The window `el` belongs to, which is not always the one this module was loaded into: a leaf
  * popped out into a second window draws its property widgets in a document of its own, and a frame
- * or a timer asked of the main window is the wrong window's.
+ * or a computed style asked of the main window is the wrong window's. Timers are the exception, and
+ * belong on the main window (see `deferFocusCheck` in properties/focus-guard.ts).
  *
  * `null` for a document detached from any window — nothing drawn there will ever be shown, so a
  * caller that cannot schedule its work has nothing to do.

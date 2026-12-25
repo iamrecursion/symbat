@@ -890,9 +890,9 @@
   opacity: 0.85;
 }
 
-/* The REPL completion popup itself (rendered on document.body — see views/input.ts): lift it above 
- * the workspace so it is never painted under the main editor when it overflows the sidebar, and 
- * bound its width so long signatures ellipsize rather than stretching it across the screen. */
+/* The REPL completion popup itself (rendered on its window's `body` — see views/input.ts): lift it
+ * above the workspace so it is never painted under the main editor when it overflows the sidebar,
+ * and bound its width so long signatures ellipsize rather than stretching it across the screen. */
 .numbat-repl-completions {
   /* Just below the dwell documentation popup (9999) so that stays on top. The width is 
    * intentionally left to CodeMirror's own responsive default on the list 
@@ -936,6 +936,8 @@
  * completers (which sit on Obsidian's menu layer). */
 .numbat-doc-popup {
   position: fixed;
+  top: 0;
+  left: 0;
   z-index: 9999;
   display: none;
   max-width: min(52ch, 90vw);
@@ -1444,8 +1446,9 @@
   padding-left: 0.25em;
 }
 
-/* Desktop has no floating view selector and nothing to reserve, so the search bar owns the bottom 
- * edge there and keeps only its own resting gap. */
+/* Desktop has no floating view selector to reserve for, so the search bar owns the bottom edge there
+ * and keeps only its own resting gap. Where the status bar floats over the panel, views/scope.ts
+ * replaces this with the height it covers. */
 body:not(.is-mobile) .workspace-leaf-content[data-type="numbat-scope"] .view-content {
   padding-bottom: 0;
 }
@@ -1674,14 +1677,10 @@ body:not(.is-mobile) .workspace-leaf-content[data-type="numbat-scope"] .view-con
   border-top: none;
 }
 
-/* The bottom row. It adds no bottom padding of its own: on mobile that would sit on top of the 
- * reservation Obsidian already makes above (the view-selector pill), and on desktop the view's own 
- * bottom padding is zeroed for exactly this row.
- *
- * Deliberately no measured inset either, unlike the REPL (which zeroes its whole `.view-content` 
- * padding and so must measure its own bottom edge — see `--numbat-repl-bottom-inset` above). 
- * Obsidian lays this panel out clear of the status bar and the keyboard by itself; measuring here 
- * only double-counted, leaving a gap that grew with the keyboard. */
+/* The bottom row. It adds no bottom padding of its own on mobile, where it would sit on top of the
+ * reservation Obsidian already makes above (the view-selector pill). What has to be kept clear of
+ * (the keyboard on mobile, the status bar on desktop) goes into the view's own bottom padding, set
+ * from views/scope.ts. */
 .numbat-scope-searchbar {
   flex: 0 0 auto;
   display: flex;

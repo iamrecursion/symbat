@@ -55,6 +55,7 @@ import {
 import { evaluateScope, gatherDocumentScope, gatherScope } from "../scope/source";
 import { COMPLETION_DWELL_MS, SCOPE_VALUE_CACHE_ENTRIES } from "../tuning";
 import { KEYBOARD_EVENTS, keyboardHeightOf } from "./mobile-keyboard";
+import { statusBarOverlap } from "./soft-keyboard";
 
 /**
  * Persisted in the vault's `workspace.json` — see the note on `VIEW_TYPE_NUMBAT_FILE` in
@@ -80,7 +81,7 @@ const MAX_RESULT_ROWS = 25;
 
 /**
  * The gap left between the search bar and the soft keyboard (px), matching the REPL's input row
- * (see {@link NumbatScopeView.trackSoftKeyboard}).
+ * (see {@link NumbatScopeView.trackBottomEdge}).
  */
 const KEYBOARD_GAP_PX = 8;
 
@@ -232,7 +233,7 @@ export class NumbatScopeView extends ItemView {
    * The shared floating documentation popup, shown on dwell.
    *
    * Rebuilt by {@link onOpen} rather than held for the instance's whole life. {@link onClose}
-   * destroys it. The element is a `document.body` child, so leaving it would outlive the panel,
+   * destroys it. The element is a child of the `body`, so leaving it would outlive the panel,
    * and a destroyed popup stays destroyed, which is what keeps a late answer from putting a card
    * up that nothing is left to take down. Obsidian unloads and reloads a view as a component (a
    * leaf moved between sidebars, a layout change), so this would otherwise be the one thing
@@ -254,7 +255,7 @@ export class NumbatScopeView extends ItemView {
 
   /**
    * Height (CSS px) of the soft keyboard from Obsidian's mobile keyboard events; `0` while it is
-   * closed (see {@link trackSoftKeyboard}).
+   * closed (see {@link trackBottomEdge}).
    */
   private keyboardHeight = 0;
 
@@ -307,7 +308,7 @@ export class NumbatScopeView extends ItemView {
     this.registerDomEvent(this.treeEl, "click", (event) => this.onTreeClick(event));
     this.registerDomEvent(this.treeEl, "scroll", () => this.cancelDwell());
 
-    // The popup is a `document.body` child, so it survives anything that happens to this view
+    // The popup is a child of the `body`, so it survives anything that happens to this view
     // unless taken down explicitly. Switching note or pane is the clearest case: whatever it
     // described is no longer what is on screen. Dismissed here rather than in the (debounced)
     // refresh so it goes at once.
@@ -320,7 +321,7 @@ export class NumbatScopeView extends ItemView {
       this.requestRefresh();
     }));
     this.watchVisibility();
-    this.trackSoftKeyboard();
+    this.trackBottomEdge();
     this.registerEvent(this.app.vault.on("modify", (file) => {
       if (file.path === this.currentPath) {
         this.requestRefresh();
@@ -355,7 +356,7 @@ export class NumbatScopeView extends ItemView {
     // (see {@link docPopup}), so an index left set is one a rebuilt panel would honor.
     this.cancelDwell();
 
-    // The popup lives under `document.body`, so it outlives the panel otherwise.
+    // The popup lives under the `body`, so it outlives the panel otherwise.
     this.docPopup.destroy();
   }
 
@@ -444,20 +445,35 @@ export class NumbatScopeView extends ItemView {
    * hides an inactive tab's content rather than closing the view, so no workspace event reliably
    * says "you are gone"). Observing visibility catches all of those at once, including the
    * hidden-tab case that `active-leaf-change` misses.
+   *
+   * An `IntersectionObserver` is tied to the window that made it, and is not usable for elements in
+   * another window. It must be rebuilt when the panel moves to a different window.
    */
   private watchVisibility(): void {
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => !entry.isIntersecting)) {
-        this.cancelDwell();
-      }
-    });
+    const observe = (win: Window): IntersectionObserver => {
+      const own = win as Window & Pick<typeof window, "IntersectionObserver">;
+      const observer = new own.IntersectionObserver((entries) => {
+        if (entries.some((entry) => !entry.isIntersecting)) {
+          this.cancelDwell();
+        }
+      });
 
-    observer.observe(this.contentEl);
-    this.register(() => observer.disconnect());
+      observer.observe(this.contentEl);
+      return observer;
+    };
+
+    let current = observe(this.contentEl.win);
+    this.register(this.contentEl.onWindowMigrated((win) => {
+      current.disconnect();
+      this.cancelDwell();
+      current = observe(win);
+    }));
+    this.register(() => current.disconnect());
   }
 
   /**
-   * Hold the search bar just above the soft keyboard.
+   * Hold the search bar just above whatever covers the panel's bottom edge: the soft keyboard on
+   * mobile, and Obsidian's status bar on desktop.
    *
    * On mobile the view's bottom padding is what lifts the bar clear of things: at rest Obsidian
    * sizes it to reserve the floating view-selector pill, and when the keyboard opens it grows to
@@ -470,42 +486,58 @@ export class NumbatScopeView extends ItemView {
    * padding rather than added underneath Obsidian's — stacking the two is what made earlier
    * attempts overshoot.
    *
-   * Driven by the Capacitor keyboard events Obsidian's mobile shell dispatches on `window`, whose
-   * reported height is authoritative; its iOS WebView overlays the keyboard without shrinking the
-   * visual viewport, and that viewport is a little shorter than `window.innerHeight` on mobile
-   * anyway, so it cannot be used to detect a keyboard here.
+   * The keyboard is followed by the Capacitor events Obsidian's mobile shell dispatches on
+   * `window`, whose reported height is authoritative; its iOS WebView overlays the keyboard without
+   * shrinking the visual viewport, and that viewport is a little shorter than `window.innerHeight`
+   * on mobile anyway, so it cannot be used to detect a keyboard here.
    */
-  private trackSoftKeyboard(): void {
+  private trackBottomEdge(): void {
+    // Both overlaps depend on the view's own rectangle, so re-measure when that moves.
+    this.registerEvent(this.app.workspace.on("resize", () => this.syncBottomPadding()));
+    this.registerEvent(this.app.workspace.on("layout-change", () => this.syncBottomPadding()));
+    this.syncBottomPadding();
+
     if (!Platform.isMobile) {
-      return; // desktop zeroes this padding in CSS; there is no keyboard to dodge
+      return; // there is no keyboard to dodge
     }
 
     for (const [name, open] of KEYBOARD_EVENTS) {
       const handler = (evt: Event): void => {
         this.keyboardHeight = open ? keyboardHeightOf(evt) : 0;
-        this.syncKeyboardPadding();
+        this.syncBottomPadding();
       };
       window.addEventListener(name, handler);
       this.register(() => window.removeEventListener(name, handler));
     }
-
-    // The overlap depends on the view's own rectangle, so re-measure when that moves.
-    this.registerEvent(this.app.workspace.on("resize", () => this.syncKeyboardPadding()));
   }
 
   /**
-   * Pad the panel so the soft keyboard cannot cover its last rows. Recomputed whenever the
-   * keyboard or the view's own rectangle moves; a no-op on desktop, where the keyboard height
-   * stays zero.
+   * Re-measure the bottom padding when the panel itself changes size. In a phone's sidebar the
+   * layout can make room for the keyboard only after the keyboard event has been answered.
    */
-  private syncKeyboardPadding(): void {
+  onResize(): void {
+    super.onResize();
+    this.syncBottomPadding();
+  }
+
+  /**
+   * Pad the panel so that neither the soft keyboard nor the status bar can cover its search bar.
+   * With nothing in the way the override is removed, which leaves the padding to the stylesheet.
+   */
+  private syncBottomPadding(): void {
     const el = this.contentEl;
     if (this.keyboardHeight <= 0) {
-      el.style.removeProperty("padding-bottom");
+      // The bar keeps a gap of its own on desktop, so the overlap is all there is to add.
+      const covered = Platform.isMobile ? 0 : statusBarOverlap(el);
+      if (covered > 0) {
+        el.style.paddingBottom = `${covered}px`;
+      } else {
+        el.style.removeProperty("padding-bottom");
+      }
       return;
     }
 
-    const keyboardTop = window.innerHeight - this.keyboardHeight;
+    const keyboardTop = el.win.innerHeight - this.keyboardHeight;
     const overlap = Math.max(0, Math.round(el.getBoundingClientRect().bottom - keyboardTop));
     el.style.paddingBottom = `${overlap + KEYBOARD_GAP_PX}px`;
   }
@@ -1450,7 +1482,7 @@ export class NumbatScopeView extends ItemView {
 
     const content = this.dwellContent(hit);
     if (content !== null) {
-      this.docPopup.show(row.getBoundingClientRect(), content);
+      this.docPopup.show({ rect: row.getBoundingClientRect(), win: row.win }, content);
     }
   }
 

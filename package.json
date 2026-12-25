@@ -29,28 +29,33 @@
     "copy of each at runtime, at the versions it pins as peer dependencies. Some",
     "transitive dependents ask for newer, and npm would satisfy that by nesting a",
     "second copy — which type-checks the plugin against APIs that will not be",
-    "there. Forcing the tree flat keeps the types honest about what ships."
+    "there. Forcing the tree flat keeps the types honest about what ships.",
+    "",
+    "`eslint-plugin-n` is only here for a security fix. The lint plugin depends on",
+    "`@microsoft/eslint-plugin-sdl`, which pins an older 17.x that pulls in a",
+    "vulnerable `minimatch`; drop this once that asks for 17.21.2 or newer."
   ],
   "overrides": {
-    "@codemirror/state": "6.5.0",
-    "@codemirror/view": "6.38.6"
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.43.13",
+    "eslint-plugin-n": "^17.21.2"
   },
   "devDependencies": {
     "@codemirror/autocomplete": "^6.18.0",
     "@codemirror/commands": "^6.7.0",
     "@codemirror/language": "^6.10.0",
     "@codemirror/search": "^6.7.1",
-    "@codemirror/state": "6.5.0",
-    "@codemirror/view": "6.38.6",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.43.13",
     "@eslint/js": "^9.18.0",
     "@lezer/highlight": "^1.2.0",
     "@replit/codemirror-vim": "^6.3.0",
     "@types/node": "^22.10.0",
     "esbuild": "^0.25.0",
     "eslint": "^9.18.0",
-    "eslint-plugin-obsidianmd": "^0.4.1",
+    "eslint-plugin-obsidianmd": "^0.6.0",
     "globals": "^16.0.0",
-    "obsidian": "^1.13.0",
+    "obsidian": "~1.16.0",
     "tsx": "^4.19.0",
     "typescript": "^5.8.3",
     "typescript-eslint": "^8.20.0"

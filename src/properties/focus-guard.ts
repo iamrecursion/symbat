@@ -3,7 +3,7 @@
 // A compact widget (properties/host.ts) tears its editor down when focus leaves, so that a Base
 // cell goes back to showing its value. The trouble is that "focus left" is not what a `blur` event
 // means. Half of what a Numbat editor offers is drawn *outside* the widget — CodeMirror parents its
-// tooltips on `document.body` (views/input.ts), the documentation popup is a `div` there
+// tooltips on the `body` (views/input.ts), the documentation popup is a `div` there
 // (completion/render.ts), Obsidian's suggesters and menus are too — so clicking a completion's
 // padding, dragging the doc popup's scrollbar, or reading a hover card all blur the editor while
 // the reader is plainly still using it. Alt-tabbing blurs it as well.
@@ -14,15 +14,17 @@
 // **Every question is asked of the row's own window**, never of the module's. A leaf can be popped
 // out into a second window with a document of its own, and a `document.hasFocus()` asked of the
 // main one is false for the entire time the reader is working in the popout — which would answer
-// "not gone" to every departure and leave a cell open for good.
+// "not gone" to every departure and leave a cell open for good. Timers are the exception, and are
+// set on the main window: one set on a window that closes never fires.
 
 import type SymbatPlugin from "../main";
+import { windowFor } from "./host";
 
 /**
  * Surfaces that live outside a widget's row but belong to it.
  *
  * `.cm-tooltip` covers the completion popup and the hover card (both CodeMirror tooltips, parented
- * on `document.body` by `tooltips({ parent: document.body })` in views/input.ts);
+ * on the `body` of their own window by the `tooltips` extension in views/input.ts);
  * `.numbat-doc-popup` is the dwell documentation popup; the rest are Obsidian's own — the zone
  * field's suggester, a context menu, a modal, the command palette.
  */
@@ -76,9 +78,10 @@ const pending = new Set<() => void>();
  * all released on unload.
  */
 export function watchPointerDown(plugin: SymbatPlugin): void {
-  // Per call rather than module-level, so that re-enabling the plugin re-registers rather than
-  // finding every document already "watched" by listeners that unload has since removed.
-  const watched = new WeakSet<Document>();
+  // Each watched document, with what stops watching it. Per call rather than module-level, so that
+  // re-enabling the plugin re-registers rather than finding every document already "watched" by
+  // listeners that unload has since removed.
+  const watched = new Map<Document, () => void>();
   let loaded = true;
   const watch = (doc: Document): void => {
     // `onLayoutReady` below cannot be canceled, and a plugin disabled in the moment before the
@@ -88,29 +91,57 @@ export function watchPointerDown(plugin: SymbatPlugin): void {
       return;
     }
 
-    watched.add(doc);
-    plugin.registerDomEvent(doc, "pointerdown", (event) => {
-      lastPointer = event.target instanceof Element ? event.target : null;
+    const onPointerDown = (event: PointerEvent): void => {
+      // Not `event.target instanceof Element`, although Obsidian makes that work across windows:
+      // the `prefer-instanceof` lint rule still rejects it, in favor of the deprecated
+      // `instanceOf()`.
+      const target = event.target as Node | null;
+      lastPointer = target?.nodeType === Node.ELEMENT_NODE ? target as Element : null;
       lastPointerAt = performance.now();
-    }, { capture: true });
+    };
 
     // A keystroke is its own reason for whatever blur follows it, so the press that came before is
     // no longer evidence about anything. See {@link POINTER_GRACE_MS}.
-    plugin.registerDomEvent(doc, "keydown", () => {
+    const onKeyDown = (): void => {
       lastPointer = null;
-    }, { capture: true });
+    };
+
+    // Not `registerDomEvent`, which would hold on to the document of a closed window until unload.
+    doc.addEventListener("pointerdown", onPointerDown, { capture: true });
+    doc.addEventListener("keydown", onKeyDown, { capture: true });
+    watched.set(doc, () => {
+      doc.removeEventListener("pointerdown", onPointerDown, { capture: true });
+      doc.removeEventListener("keydown", onKeyDown, { capture: true });
+      watched.delete(doc);
+    });
   };
 
-  watch(document);
+  // The main window's document, reached through the workspace because the `prefer-active-doc` lint
+  // rule would have a bare `document` replaced by the active window's.
+  watch(plugin.app.workspace.containerEl.doc);
 
-  // Windows already open when the plugin loads, and windows opened after it.
-  plugin.app.workspace.onLayoutReady(() => {
-    plugin.app.workspace.iterateAllLeaves((leaf) => watch(leaf.view.containerEl.ownerDocument));
-  });
+  // Windows already open when the plugin loads, and windows opened after it. `window-open` only
+  // announces popped-out panes. The windows a phone's sidebars are drawn in are not announced, and
+  // Obsidian can replace them, so the leaves are walked again whenever one may have moved, and the
+  // documents whose windows have gone are let go of.
+  const watchLeaves = (): void => {
+    for (const [doc, unwatch] of [...watched]) {
+      if (doc.defaultView === null || doc.defaultView.closed) {
+        unwatch();
+      }
+    }
+    plugin.app.workspace.iterateAllLeaves((leaf) => watch(leaf.view.containerEl.doc));
+  };
+  plugin.app.workspace.onLayoutReady(watchLeaves);
+  plugin.registerEvent(plugin.app.workspace.on("layout-change", watchLeaves));
+  plugin.registerEvent(plugin.app.workspace.on("active-leaf-change", watchLeaves));
   plugin.registerEvent(plugin.app.workspace.on("window-open", (_leaf, opened) => watch(opened.document)));
 
   plugin.register(() => {
     loaded = false;
+    for (const unwatch of [...watched.values()]) {
+      unwatch();
+    }
     for (const cancel of [...pending]) {
       cancel();
     }
@@ -133,18 +164,19 @@ export function watchPointerDown(plugin: SymbatPlugin): void {
  * it again — the popup owns the field until it closes, and closing it blurs the editor afresh.
  */
 export function deferFocusCheck(row: HTMLElement, left: () => void, ready: () => boolean = ALWAYS): void {
-  const win = row.ownerDocument.defaultView;
-  if (win === null) {
+  if (windowFor(row) === null) {
     return; // a document with no window is one nothing will ever be shown in
   }
 
+  // The main window's timer, not the row's: a timer set on a window never fires once that window
+  // has closed.
   let timer = 0;
   const cancel = (): void => {
-    win.clearTimeout(timer);
+    window.clearTimeout(timer);
     pending.delete(cancel);
   };
 
-  timer = win.setTimeout(() => {
+  timer = window.setTimeout(() => {
     cancel();
     if (ready()) {
       whenFocusLeaves(row, left);
@@ -198,7 +230,7 @@ export function focusLeft(row: HTMLElement): boolean {
  */
 export function whenFocusLeaves(row: HTMLElement, left: () => void): void {
   const doc = row.ownerDocument;
-  const win = doc.defaultView;
+  const win = windowFor(row);
   if (win === null) {
     return;
   }
@@ -221,8 +253,9 @@ export function whenFocusLeaves(row: HTMLElement, left: () => void): void {
 }
 
 /**
- * Park the question until `type` fires on `win`, then ask it again. Registered in {@link pending},
- * so unload drops it — listener, timer and all.
+ * Park the question until `type` fires on `win`, then ask it again — or until the row is moved to
+ * another window, since `win` may then have nothing more to say about it. Registered in
+ * {@link pending}, so unload drops it — listeners, timer and all.
  */
 function askAgainOn(win: Window, type: "focus" | "pointerdown", row: HTMLElement, left: () => void): void {
   // Captured for `pointerdown`, matching the witness above, so the press cannot be swallowed before
@@ -232,19 +265,22 @@ function askAgainOn(win: Window, type: "focus" | "pointerdown", row: HTMLElement
 
   const cancel = (): void => {
     win.removeEventListener(type, fired, capture);
-    win.clearTimeout(timer);
+    unwatchWindow();
+    window.clearTimeout(timer);
     pending.delete(cancel);
   };
 
   // Deferred rather than answered here: this runs *before* the witness above (a window handler
   // captures ahead of a document one), and before focus has landed anywhere.
   const fired = (): void => {
-    timer = win.setTimeout(() => {
+    window.clearTimeout(timer);
+    timer = window.setTimeout(() => {
       cancel();
       whenFocusLeaves(row, left);
     }, 0);
   };
 
+  const unwatchWindow = row.onWindowMigrated(fired);
   pending.add(cancel);
   win.addEventListener(type, fired, { once: true, capture });
 }

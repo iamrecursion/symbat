@@ -1250,7 +1250,7 @@ export class NumbatReplView extends ItemView {
    */
   private clearScreen(): void {
     const last = this.logEl.lastElementChild;
-    if (!(last instanceof HTMLElement && last.hasClass("numbat-repl-clear-spacer"))) {
+    if (last?.hasClass("numbat-repl-clear-spacer") !== true) {
       const spacer = this.logEl.createDiv({ cls: "numbat-repl-clear-spacer" });
       spacer.setCssStyles({ height: `${this.logEl.clientHeight}px` });
     }

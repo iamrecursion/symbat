@@ -31,11 +31,12 @@ updates:
           - esbuild
           - "@types/*"
     ignore:
-      # A major Obsidian bump raises the API surface the plugin can compile
-      # against, which is a decision to make alongside manifest.json's
-      # minAppVersion — not something to merge because a bot opened it.
+      # Any Obsidian bump but a patch raises the API surface the plugin can
+      # compile against, and can move the CodeMirror versions pinned below. That
+      # is a decision to make alongside manifest.json's minAppVersion — not
+      # something to merge because a bot opened it.
       - dependency-name: obsidian
-        update-types: ["version-update:semver-major"]
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
       # Pinned exactly, and forced tree-wide by package.json's `overrides`, to
       # the versions Obsidian declares as peer dependencies: these are esbuild
       # externals supplied by the app at runtime, so the installed copies exist

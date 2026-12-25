@@ -76,7 +76,7 @@ function warmUp(plugin: SymbatPlugin): Promise<void> {
 /** The hover source for a note editor. */
 function noteHoverSource(plugin: SymbatPlugin): HoverSource {
   return {
-    completerOpen: () => completerOpen(),
+    completerOpen: (view) => completerOpen(view.dom.doc),
     resolve: (view, pos) => resolveInNote(plugin, view, pos),
     prewarm: (view, pos) => {
       prewarmInNote(plugin, view, pos);
@@ -96,8 +96,8 @@ function noteHoverSource(plugin: SymbatPlugin): HoverSource {
  * merely lets two popups share the screen for a moment. This check fails towards **closed** for
  * that reason.
  */
-function completerOpen(): boolean {
-  for (const container of Array.from(document.querySelectorAll<HTMLElement>(".suggestion-container"))) {
+function completerOpen(doc: Document): boolean {
+  for (const container of Array.from(doc.querySelectorAll<HTMLElement>(".suggestion-container"))) {
     if (container.isConnected && container.getBoundingClientRect().height > 0) {
       return true;
     }

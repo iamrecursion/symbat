@@ -111,7 +111,7 @@ const INLINE_MATH = /\$([^$\n]+)\$/;
  * stylesheet afterwards (`finishRenderMath`).
  */
 function renderInlineMath(root: HTMLElement): void {
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const walker = root.doc.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const nodes: Text[] = [];
 
   for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
@@ -176,16 +176,25 @@ export function buildDocPopupContent(info: CompletionInfo, typeSignatureHtml: st
 // DOC POPUP
 // ================================================================================================
 
+/** A rectangle to place a popup against, and the window whose viewport it was measured in. */
+export interface PopupAnchor {
+  rect: AnchorRect;
+  win: Window;
+}
+
 /**
- * A single floating documentation popup, shared by both completer surfaces. It owns one
- * fixed-position element (created lazily under `document.body`) and positions it against a given
- * anchor rectangle (the completer's popover) clamping to the viewport so it never overflows the
- * screen, and flipping below only when there is genuinely no room above. The popup may be wider
- * than the completer (its own `max-width` bounds it). Callers show it on dwell and hide it on
- * selection change / close.
+ * A single floating documentation popup, shared by both completers and the scope inspector.
  *
- * The element sits under `document.body` rather than inside whatever opened it, which is what makes
- * a *stale* show permanent: nothing sweeps the body, so a popup put up after its owner has gone has
+ * It owns one fixed-position element, created lazily under the `body` of the window it is shown in.
+ * It is placed against a given anchor rectangle (the completer's popover, or an inspector row),
+ * clamped to the viewport so it never overflows the screen, and flipped below only when there is
+ * genuinely no room above. It may be wider than the completer (its own `max-width` bounds it).
+ * Callers show it on dwell and hide it on selection change / close.
+ *
+ * As the window in question is not always the main one, the window is named by the caller.
+ *
+ * The element sits under the `body` rather than inside whatever opened it, which is what makes a
+ * *stale* show permanent: nothing sweeps the body, so a popup put up after its owner has gone has
  * nobody left to take it down. The two guards below do their best to prevent this: a dead anchor is
  * refused (see {@link popupPlacement}), and a destroyed popup stays destroyed.
  */
@@ -210,27 +219,34 @@ export class DocPopup {
     void loadMathJax();
   }
 
-  /** The popup element, creating it on first use; `null` once the popup has been destroyed. */
-  private ensureEl(): HTMLElement | null {
+  /**
+   * The popup element in `win`, creating it on first use and again whenever the window changes;
+   * `null` once the popup has been destroyed.
+   */
+  private ensureEl(win: Window): HTMLElement | null {
     if (this.destroyed) {
       return null;
     }
+    if (this.el !== null && this.el.doc !== win.document) {
+      this.el.remove();
+      this.el = null;
+    }
     if (this.el === null) {
-      this.el = document.body.createDiv({ cls: "numbat-doc-popup" });
+      this.el = win.document.body.createDiv({ cls: "numbat-doc-popup" });
     }
     return this.el;
   }
 
   /**
-   * Show `content` against `anchor` (the completer's bounding rect), clamped on-screen. Above it
-   * where there is room, below it where there is not — see {@link popupPlacement}.
+   * Show `content` against `anchor`, clamped on-screen. Above it where there is room, below it
+   * where there is not — see {@link popupPlacement}.
    *
    * An anchor with no place on the screen shows nothing, and takes down whatever was already up. A
    * detached element measures as an all-zero rect, and placing a card against that would put it in
    * the corner of the window where, being nobody's child, nothing would ever take it down again.
    */
-  show(anchor: AnchorRect, content: HTMLElement): void {
-    const el = this.ensureEl();
+  show({ rect, win }: PopupAnchor, content: HTMLElement): void {
+    const el = this.ensureEl(win);
     if (el === null) {
       return;
     }
@@ -242,13 +258,13 @@ export class DocPopup {
     // Measure after the content is in place, and *at the origin*: the element is `position: fixed`
     // with a `left` but no width, so the room it has to lay itself out in is whatever is to the
     // right of that `left`. Left where the previous card was put, a card opened near the right
-    // edge measures shrink-wrapped: too narrow for the clamp below and, having wrapped more lines
-    // than it will really need, too tall for the flip.
-    el.setCssStyles({ left: "0px", top: "0px" });
+    // edge measures shrink-wrapped.
+    el.style.removeProperty("left");
+    el.style.removeProperty("top");
 
     // Position from the measurement (fixed → viewport coords).
-    const viewport = { width: window.innerWidth, height: window.innerHeight };
-    const placement = popupPlacement(anchor, el.getBoundingClientRect(), viewport);
+    const viewport = { width: win.innerWidth, height: win.innerHeight };
+    const placement = popupPlacement(rect, el.getBoundingClientRect(), viewport);
     if (placement === null) {
       this.hide();
       return;

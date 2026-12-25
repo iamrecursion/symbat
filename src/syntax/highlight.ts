@@ -44,8 +44,9 @@ interface DecorationResult {
  * Build the token decorations for the numbat blocks the editor is showing. Only lines within the
  * visible ranges are visited at all — where the blocks are comes from the maintained fence index
  * (document/fence-state.ts), so a keystroke costs the visible lines rather than the document.
- * `visibleRanges` are ascending, which is what `RangeSetBuilder` requires. Type/dimension/unit
- * names are colored semantically (see syntax/tokenizer.ts's `wordKind`).
+ * `visibleRanges` are ascending, which is what `RangeSetBuilder` requires, but a line with a long
+ * replaced stretch in it is split across two of them, so each line is visited only once.
+ * Type/dimension/unit names are colored semantically (see syntax/tokenizer.ts's `wordKind`).
  */
 function buildDecorations(view: EditorView): DecorationResult {
   const builder = new RangeSetBuilder<Decoration>();
@@ -62,9 +63,12 @@ function buildDecorations(view: EditorView): DecorationResult {
       closeLine: block.closeLine,
     }));
 
+  let done = 0;
   for (const range of visible) {
-    const first = doc.lineAt(range.from).number;
+    const first = Math.max(done + 1, doc.lineAt(range.from).number);
     const last = doc.lineAt(range.to).number;
+    done = Math.max(done, last);
+
     for (let n = first; n <= last; n += 1) {
       if (!inNumbatBody(spans, n - 1)) {
         continue;

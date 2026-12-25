@@ -1,8 +1,8 @@
 // Where the documentation popup goes: prefer above the thing it describes, flip below when there is
 // no room, clamp to both axes of the viewport, and refuse an anchor that is not a rectangle.
 //
-// The popup is a fixed-position element under `document.body`, so a degenerate anchor does not make
-// it disappear but instead it makes it land in the corner of the window and stay there, outliving
+// The popup is a fixed-position element under the window's `body`, so a degenerate anchor can't
+// make it disappear. It makes it land in the corner of the window and stay there, outliving
 // whatever opened it. A completer that has closed hands back exactly that: Obsidian detaches the
 // popover element, and a detached element measures as all zeros.
 

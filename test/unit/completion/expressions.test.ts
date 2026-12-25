@@ -394,6 +394,16 @@ test("declaredNamesIn reads the `where` and `and` locals of the body", () => {
   ]);
 });
 
+test("declaredNamesIn finds a local whose keyword is right up against the last one's `=`", () => {
+  assert.deepEqual(bound("fn f(a: Scalar) = r\n  where r =and s = 2\n  "), [
+    ["parameter", "a", "Scalar"],
+    ["local", "r", null],
+    ["local", "s", null],
+  ]);
+  // A name that ends in a keyword's letters does not introduce one.
+  assert.deepEqual(bound("fn f(a: Scalar) = nowhere r = 1\n  "), [["parameter", "a", "Scalar"]]);
+});
+
 test("declaredNamesIn reads a struct's fields, and a struct has no locals", () => {
   assert.deepEqual(bound("struct Costs {\n  total: Money,\n  tax: Money,\n  "), [
     ["field", "total", "Money"],

@@ -6,8 +6,12 @@ import tseslint from "typescript-eslint";
 export default tseslint.config(
   // Generated: the wasm-bindgen glue and the esbuild bundle.
   { ignores: ["src/wasm/**", "main.js", ".build/**"] },
-  js.configs.recommended,
-  ...tseslint.configs.recommended,
+  {
+    // Scoped to code, because the Obsidian config below also lints `manifest.json`, `package.json`
+    // and the license, and ESLint's own rules throw when handed a file that is not JavaScript.
+    files: ["**/*.{ts,mjs}"],
+    extends: [js.configs.recommended, ...tseslint.configs.recommended],
+  },
   ...obsidianmd.configs.recommended,
   {
     // Scoped to TypeScript on purpose. `projectService` resolves each file through the nearest

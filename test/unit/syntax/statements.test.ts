@@ -12,6 +12,8 @@ test("continuesAfter: a definition's `=` is read on from", () => {
   assert.equal(continuesAfter("dimension D ="), true);
   // Surrounding whitespace is not part of the answer.
   assert.equal(continuesAfter("  let x =   "), true);
+  // Nor does anything have to come before it on the line.
+  assert.deepEqual(["=", "where", "else"].map(continuesAfter), [true, true, true]);
 });
 
 test("continuesAfter: a comparison's `=` is not a definition's", () => {

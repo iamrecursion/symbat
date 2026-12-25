@@ -114,7 +114,8 @@ handle anywhere near them), `interpreter/nullable.ts` (the injected nullable voc
 literals written with it), `interpreter/nullable-display.ts` (reading one back out of formatter
 output), `properties/type-order.ts` (where this plugin's types sit in the type menu),
 `properties/icon-svg.ts` (the markup of its copies of Obsidian's icons), `document/frontmatter.ts`,
-`views/fuzzy.ts`, `settings/defs.ts`.
+`document/visibility.ts` (what is actually on screen, as opposed to merely drawn), `views/fuzzy.ts`,
+`settings/defs.ts`.
 
 The rule is not a convention that could quietly rot, but instead is **self-enforcing**. `test/unit/`
 runs under **plain Node** with no access to Obsidian, so a unit test can only load its module if
@@ -630,10 +631,29 @@ The counterexample is just as instructive: the soft-keyboard tracking is merged 
 behavior actually matches**. The REPL and the `.nbt` editor both ask the same question — how far
 does the thing at the bottom of the screen reach into this view — so that is one
 `SoftKeyboardTracker` in `views/soft-keyboard.ts`, driving the REPL's input row and the file
-editor's key bar alike. The scope inspector is left out of it: it pads its own element instead of
-insetting the view and measures no viewport at all, because Obsidian's mobile shell already reflows
-the drawer it lives in. Folding it in would mean picking one behavior on the platform hardest to
-test, so it keeps the leaf helpers in `views/mobile-keyboard.ts` and none of the tracker.
+editor's key bar alike. The scope inspector is left out of it as it replaces its own bottom padding
+instead of insetting the view, and does not consult the visual viewport because Obsidian already
+sizes that padding for the drawer the panel lives in on mobile.
+
+## Working Across Windows
+
+A Symbat view may not always occur in Obsidian's main window. Panes can be popped out, and on phones
+the app can place each sidebar in its own 'window'. Each of these windows has its own `document`,
+viewport, and focus, so the plugin needs to avoid the global `window` and `document` except where
+listed here:
+
+| For                                              | Use                                 |
+| ------------------------------------------------ | ----------------------------------- |
+| Measuring, DOM queries, popups, animation frames | the element's own `el.win`/`el.doc` |
+| Timers                                           | the main `window`                   |
+| Mobile keyboard events                           | the main `window`                   |
+
+Timers are kept on the main window because a timer never fires once its window has closed.
+Additionally, Obsidian only sends the keyboard events relevant to us to the main window.
+
+Open panes can also be moved between windows. Code that keeps a reference to a window, or has
+listeners placed on one, needs to use `onWindowMigrated` to switch these to the new window. The
+`window-open` event is _not_ an effective substitute, as it only fires for popped-out panes.
 
 ## Things Obsidian Does not Officially Support
 

@@ -60,8 +60,8 @@ const BANNER_PROMPT_DELAY_MS = 400;
  * Give `el` Obsidian's `icon`, falling back to the `text` glyph when there is no such icon.
  *
  * `setIcon` is silent about a name the bundled Lucide set does not have — it simply leaves the
- * element empty — and the two names the key bar wants are recent additions, so an older Obsidian
- * would render blank buttons. Checking for the SVG afterwards is the only way to tell.
+ * element empty — and a missing icon would leave a button blank. Checking for the SVG afterwards is
+ * the only way to tell.
  */
 function setIconOrText(el: HTMLElement, icon: string, text: string): void {
   setIcon(el, icon);

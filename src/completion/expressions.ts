@@ -873,9 +873,13 @@ export interface DeclaredName {
 /**
  * A `where` or `and` local binding: the keyword, the bound name, its optional annotation, and the
  * `=` that makes it a binding rather than a comparison.
+ *
+ * The character before the keyword is consumed rather than checked with a lookbehind, because iOS
+ * before 16.4 cannot parse one and would fail to load the whole plugin. The `=` is in turn only
+ * looked *ahead* at, never consumed, since it may itself be the character before the next keyword.
  */
 const WHERE_BINDING =
-  /(?<![\p{L}\p{N}_])(?:where|and)[^\S\n]+([\p{L}_][\p{L}\p{N}_]*)[^\S\n]*(?::[^\S\n]*([^=\n]+?)[^\S\n]*)?=(?!=)/gu;
+  /(?:^|[^\p{L}\p{N}_])(?:where|and)[^\S\n]+([\p{L}_][\p{L}\p{N}_]*)[^\S\n]*(?::[^\S\n]*([^=\n]+?)[^\S\n]*)?(?==(?!=))/gu;
 
 /**
  * An entry's name, as the grammar writes one — a half-typed list yields parts that are not names

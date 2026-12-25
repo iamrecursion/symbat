@@ -34,9 +34,10 @@ const JOINING_KEYWORD = "where|and|then|else";
 
 /**
  * A line's code ending on a keyword that continues, or on a definition's `=` — which is not the
- * `=` of `==`/`!=`/`<=`/`>=`, none of which Numbat reads on from.
+ * `=` of `==`/`!=`/`<=`/`>=`, none of which Numbat reads beyond. Each alternative consumes the
+ * character before it as iOS before 16.4 does not support lookbehind.
  */
-const CONTINUES_AFTER = new RegExp(`(?<![=!<>])=$|(?<![\\p{L}\\p{N}_])(?:${JOINING_KEYWORD})$`, "u");
+const CONTINUES_AFTER = new RegExp(`(?:^|[^=!<>])=$|(?:^|[^\\p{L}\\p{N}_])(?:${JOINING_KEYWORD})$`, "u");
 
 /** A line's code opening on a keyword that continues the previous line. */
 const CONTINUES_BEFORE = new RegExp(`^(?:${JOINING_KEYWORD})(?![\\p{L}\\p{N}_])`, "u");

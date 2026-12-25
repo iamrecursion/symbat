@@ -48,7 +48,7 @@ import {
   typeVariableCompletions,
 } from "./expressions";
 import { isVisibleAnchor } from "./placement";
-import { buildDocPopupContent, DocPopup, renderExprSuggestion } from "./render";
+import { buildDocPopupContent, DocPopup, type PopupAnchor, renderExprSuggestion } from "./render";
 
 /**
  * Maximum rows shown at once. Also exactly how many rows are asked about: Obsidian truncates the
@@ -573,7 +573,7 @@ export class NumbatExprEditorSuggest extends EditorSuggest<ExprSuggestion> {
    * same one, and so a *parked* popover — one still in the document but moved off-screen — is
    * refused here too rather than only a detached one.
    */
-  private popoverAnchor(): DOMRect | null {
+  private popoverAnchor(): PopupAnchor | null {
     const container = this.popoverContainer();
     if (container === null || !container.isConnected) {
       return null;
@@ -582,7 +582,8 @@ export class NumbatExprEditorSuggest extends EditorSuggest<ExprSuggestion> {
     // The rect is returned rather than the element so the anchor is measured once, and so the rect
     // that was checked for life is the one the card is placed against.
     const rect = container.getBoundingClientRect();
-    return isVisibleAnchor(rect, window.innerHeight) ? rect : null;
+    const { win } = container;
+    return isVisibleAnchor(rect, win.innerHeight) ? { rect, win } : null;
   }
 
   /** Attach the `.is-selected` observer once the popover container exists. */

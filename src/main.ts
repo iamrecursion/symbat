@@ -16,6 +16,7 @@ import { frontmatterBodyOf, scannedNote } from "./document/doc-cache";
 import { sourcePathOf } from "./document/editor-file";
 import { numbatFenceState } from "./document/fence-state";
 import { numbatMarkdownPairGuard } from "./document/markdown-pair";
+import { isDrawn, isWithin, shownExtent, type Span } from "./document/visibility";
 import { registerCodeBlocks } from "./evaluation/codeblock";
 import { numbatInlayHints, refreshNumbatInlays } from "./evaluation/inlay";
 import { commitText, inlineConfig, numbatInlineEval, refreshNumbatInline } from "./evaluation/inline";
@@ -305,6 +306,7 @@ export default class SymbatPlugin extends Plugin {
     this.addCommand({
       id: "open-repl",
       name: "Open REPL",
+      icon: "calculator",
       callback: () => {
         void this.activateReplView();
       },
@@ -312,6 +314,7 @@ export default class SymbatPlugin extends Plugin {
     this.addCommand({
       id: "open-scope",
       name: "Open note scope inspector",
+      icon: "list-tree",
       callback: () => {
         void this.activateScopeView();
       },
@@ -322,6 +325,7 @@ export default class SymbatPlugin extends Plugin {
       // command, so "Create a Numbat file" would read as "Symbat: Create a Numbat file" — two names
       // for one thing, in the one place the distinction helps least.
       name: "Create a .nbt file",
+      icon: "file-plus",
       callback: () => {
         void this.createNumbatFile(this.app.workspace.getActiveFile()?.parent ?? null);
       },
@@ -344,6 +348,7 @@ export default class SymbatPlugin extends Plugin {
     this.addCommand({
       id: "clear-caches",
       name: "Clear all caches and re-evaluate",
+      icon: "refresh-cw",
       callback: () => {
         this.clearCaches();
         new Notice("Symbat: caches cleared. Everything on screen will re-evaluate.");
@@ -356,6 +361,7 @@ export default class SymbatPlugin extends Plugin {
     this.addCommand({
       id: "stop-evaluations",
       name: "Stop all running evaluations",
+      icon: "circle-stop",
       checkCallback: (checking: boolean) => {
         if (!interpreterCanBeStopped()) {
           return false;
@@ -376,6 +382,7 @@ export default class SymbatPlugin extends Plugin {
     this.addCommand({
       id: "search-scope",
       name: "Search the note scope and prelude",
+      icon: "search",
       callback: () => {
         void this.activateScopeView().then(() => {
           this.forEachScopeView((view) => view.focusSearch());
@@ -389,6 +396,7 @@ export default class SymbatPlugin extends Plugin {
     this.addCommand({
       id: "show-hover",
       name: "Show info at the cursor",
+      icon: "info",
       editorCheckCallback: (checking: boolean, editor: Editor) => {
         if (!this.settings.hover) {
           return false;
@@ -409,6 +417,7 @@ export default class SymbatPlugin extends Plugin {
     this.addCommand({
       id: "commit-visible-inline",
       name: "Commit all visible inline evaluations",
+      icon: "check-check",
       editorCheckCallback: (checking: boolean, editor: Editor) => {
         if (!this.settings.inlineEval) {
           return false;
@@ -1065,9 +1074,9 @@ export default class SymbatPlugin extends Plugin {
   // ==============================================================================================
 
   /**
-   * Commit every *live* inline evaluation currently within the editor's viewport, replacing each ``
-   * n`expr` `` span with its computed plain text (`expr = value` or just `value`, per the
-   * retain-expression setting) in a single edit. Errors and off-screen spans are left untouched.
+   * Commit every *live* inline evaluation currently on screen, replacing each `` n`expr` `` span
+   * with its computed plain text (`expr = value` or just `value`, per the retain-expression
+   * setting) in a single edit. Errors and off-screen spans are left untouched.
    */
   private async commitVisibleInline(view: EditorView): Promise<void> {
     try {
@@ -1127,6 +1136,13 @@ export default class SymbatPlugin extends Plugin {
 
     const results = evaluation.value;
 
+    // We use our own extents as the ones provided by CodeMirror track what has been _drawn_ rather
+    // than what is actually visible.
+    const shown = shownExtent(view.scrollDOM.getBoundingClientRect(), view.dom.win.innerHeight);
+    const isOnScreen = (span: Span): boolean =>
+      isDrawn(span, view.visibleRanges)
+      && isWithin(view.coordsAtPos(span.from, 1), view.coordsAtPos(span.to, -1), shown);
+
     const changes: { from: number; to: number; insert: string; }[] = [];
     let inlineIndex = -1;
     for (const unit of units) {
@@ -1140,11 +1156,10 @@ export default class SymbatPlugin extends Plugin {
       const line = doc.line(unit.line + 1);
       const from = line.from + unit.span.prefixStart;
       const to = line.from + unit.span.closeEnd;
-      const onScreen = view.visibleRanges.some((range) => from <= range.to && to >= range.from);
       const result = results[inlineIndex];
       // Only committable values: a binding's hint is informational (committing it would delete the
       // definition), and errors/holes have nothing to write.
-      if (!onScreen || result === undefined || result.kind !== "value" || result.plain === null) {
+      if (result === undefined || result.kind !== "value" || result.plain === null || !isOnScreen({ from, to })) {
         continue;
       }
       changes.push({ from, to, insert: commitText(unit.span.expr, result.plain, this.settings.inlineEvalRetainExpr) });

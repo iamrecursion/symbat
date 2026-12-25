@@ -301,7 +301,7 @@ function buildCompact(
     reclip();
     el.empty();
     // The zone field has just left the document with everything else in the row; its menu, which
-    // is drawn on `document.body`, has not (see {@link liveSuggests}).
+    // is drawn on the `body`, has not (see {@link liveSuggests}).
     sweepSuggests();
     el.removeClass(ACTIVE_CLASS);
     textEl.setText(shown());
@@ -459,10 +459,11 @@ interface ZoneSuggestSpec {
  * Every zone field currently alive, so the popover of one whose row has gone can be shut.
  *
  * The suggester's *listeners* need no help: they are on the field and nothing else, so they go when
- * it does. Its **popover** is the exception — `PopoverSuggest` opens into `document.body`, outside
- * the row entirely, and Chromium does not fire `blur` when a focused element is removed. The
- * metadata editor redraws rows liberally and offers no teardown hook, so a redraw while the menu is
- * open would strand it there, listening to a field that is no longer in the document.
+ * it does. Its **popover** is the exception as `PopoverSuggest` opens into the `body` of the active
+ * window, outside the row entirely, and Chromium does not fire `blur` when a focused element is
+ * removed. The metadata editor redraws rows liberally and offers no teardown hook, so a redraw
+ * while the menu is open would strand it there, listening to a field that is no longer in the
+ * document.
  *
  * Module-level and swept on the next render, which is the same answer properties/type.ts's
  * `liveEditors` gives to the same missing hook.

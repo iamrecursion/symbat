@@ -173,7 +173,7 @@ follows:
 2. Create `<vault>/.obsidian/plugins/symbat/` and put all three files in it.
 3. Reload Obsidian, then enable **Symbat** under **Settings → Community plugins**.
 
-> **Symbat requires Obsidian 1.13.0 or newer** as it relies on some newer parts of the Obsidian API.
+> **Symbat requires Obsidian 1.16.0 or newer** as it relies on some newer parts of the Obsidian API.
 
 ## Basic Usage
 

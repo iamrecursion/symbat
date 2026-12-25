@@ -28,7 +28,7 @@ jobs:
       # Pinned to the version the devshell provides, so `make format` locally
       # produces exactly what this job accepts. nix.yml asserts the two agree;
       # when nixpkgs moves dprint, that check is what tells you to bump this.
-      - uses: dprint/check@v2.3
+      - uses: dprint/check@v2.7
         with:
           dprint-version: "0.55.2"
 
@@ -44,7 +44,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
           cache: npm
@@ -72,7 +72,7 @@ jobs:
       # contributor uses. A devshell that builds locally cannot silently fail
       # here, because there is no second toolchain to drift from it.
       - name: Install Nix
-        uses: cachix/install-nix-action@v31
+        uses: cachix/install-nix-action@v32
         with:
           extra_nix_config: |
             experimental-features = nix-command flakes
